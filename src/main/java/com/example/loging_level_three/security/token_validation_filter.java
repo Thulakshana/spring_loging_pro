@@ -1,5 +1,6 @@
 package com.example.loging_level_three.security;
 
+import com.example.loging_level_three.repository.blacklist_token_repository;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -19,29 +20,54 @@ import java.util.List;
 public class token_validation_filter extends OncePerRequestFilter {
 
     private final jwt_utill utill_file;
+    private final blacklist_token_repository black_repo;
 
     @Override
-    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterchain)
-            throws SecurityException, IOException, ServletException {
+    protected void doFilterInternal(
+            HttpServletRequest request,
+            HttpServletResponse response,
+            FilterChain filterchain
+    ) throws IOException, ServletException {
 
-        String header=request.getHeader("Authorization");
+        String header = request.getHeader("Authorization");
 
-        if(header!=null && header.startsWith("Bearer ")){
-            String token=header.substring(7);
+        if (header != null && header.startsWith("Bearer ")) {
 
-            if(!utill_file.validation_token(token)){
+            String token = header.substring(7);
+
+            // Step 1: Check blacklist
+            if (black_repo.existsByToken(token)) {
+
+                response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+                response.getWriter().write("Token has been revoked");
+                return;
+            }
+
+            // Step 2: Validate JWT
+            if (!utill_file.validation_token(token)) {
+
                 response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
                 response.getWriter().write("Invalid JWT Token");
                 return;
             }
-            String usernme=utill_file.extract_username(token);
-            String role=utill_file.extract_role(token);
 
-            UsernamePasswordAuthenticationToken auth=new UsernamePasswordAuthenticationToken(usernme,null, List.of(new SimpleGrantedAuthority("ROLE_"+role)));
+            // Step 3: Extract username and role
+            String username = utill_file.extract_username(token);
+            String role = utill_file.extract_role(token);
 
+            // Step 4: Create authentication
+            UsernamePasswordAuthenticationToken auth =
+                    new UsernamePasswordAuthenticationToken(
+                            username,
+                            null,
+                            List.of(new SimpleGrantedAuthority("ROLE_" + role))
+                    );
+
+            // Step 5: Store authentication
             SecurityContextHolder.getContext().setAuthentication(auth);
         }
 
-        filterchain.doFilter(request,response);
+        // Step 6: Continue filter chain
+        filterchain.doFilter(request, response);
     }
 }
